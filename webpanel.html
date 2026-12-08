@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Märklin 60117 — WinterWonderland Control Panel</title>
+<style>
+  :root {
+    --bg: #0b1018;
+    --panel: #131b26;
+    --panel-2: #182332;
+    --border: #253447;
+    --text: #e6edf6;
+    --muted: #8ea1b8;
+    --green: #22c55e;
+    --green-dim: rgba(34, 197, 94, 0.16);
+    --amber: #f59e0b;
+    --amber-dim: rgba(245, 158, 11, 0.18);
+    --red: #ef4444;
+    --red-dim: rgba(239, 68, 68, 0.18);
+    --cyan: #38bdf8;
+    --cyan-dim: rgba(56, 189, 248, 0.16);
+    --rail-off: #475569;
+    --rail-on: #94a3b8;
+    --trackbed: #1e293b;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    font-size: 14px; line-height: 1.4;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Header */
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 8px;
+    font-weight: 700; font-size: 15px; letter-spacing: 0.2px;
+    margin-right: auto;
+  }
+  .brand small { color: var(--muted); font-weight: 500; font-size: 12px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 600;
+    background: var(--panel-2); border: 1px solid var(--border);
+    color: var(--muted); white-space: nowrap;
+  }
+  .pill .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+  }
+  .pill.ok { color: #86efac; border-color: rgba(34,197,94,0.45); background: var(--green-dim); }
+  .pill.ok .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .pill.warn { color: #fde68a; border-color: rgba(245,158,11,0.5); background: var(--amber-dim); }
+  .pill.warn .dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .pill.bad { color: #fca5a5; border-color: rgba(239,68,68,0.55); background: var(--red-dim); }
+  .pill.bad .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+  button {
+    font: inherit; color: var(--text); cursor: pointer;
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 12px; font-weight: 600;
+    transition: background 0.12s, border-color 0.12s, transform 0.06s, box-shadow 0.15s;
+    user-select: none;
+  }
+  button:hover:not(:disabled) { background: #203044; border-color: #3a506b; }
+  button:active:not(:disabled) { transform: scale(0.97); }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+
+  .btn-stop {
+    background: #991b1b; border-color: #ef4444; color: #fff;
+    padding: 7px 16px; letter-spacing: 0.6px;
+  }
+  .btn-stop:hover:not(:disabled) { background: #b91c1c; border-color: #f87171; }
+  .btn-go {
+    background: #166534; border-color: #22c55e; color: #fff;
+    padding: 7px 16px; letter-spacing: 0.6px;
+  }
+  .btn-go:hover:not(:disabled) { background: #15803d; border-color: #4ade80; }
+
+  .btn-arm { border-color: var(--border); color: var(--muted); }
+  .btn-arm.armed {
+    background: var(--amber-dim); border-color: var(--amber); color: #fde68a;
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
+  }
+  @keyframes pulseWarn {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0.7); }
+    50% { box-shadow: 0 0 0 8px rgba(245,158,11,0); }
+  }
+  .pulse-warn { animation: pulseWarn 0.55s ease 2; }
+
+  /* Main layout grid */
+  main {
+    max-width: 1440px; margin: 0 auto; padding: 14px;
+    display: grid; gap: 14px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(330px, 1fr);
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    main { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.015);
+  }
+  .card-head h2 {
+    margin: 0; font-size: 13px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted);
+  }
+  .card-body { padding: 12px 14px; }
+
+  /* SVG Schematic */
+  .map-wrap {
+    padding: 10px 12px 8px;
+    background: radial-gradient(circle at 50% 45%, #111a27 0%, #0a0f17 100%);
+  }
+  svg#layout-svg {
+    width: 100%; height: auto; display: block;
+    user-select: none;
+  }
+  .trackbed { fill: none; stroke: var(--trackbed); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
+  .rail { fill: none; stroke: var(--rail-off); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.25s; }
+  .power-go .rail { stroke: var(--rail-on); }
+  .rail-prog { fill: none; stroke: #334155; stroke-width: 3.5; stroke-dasharray: 7 5; stroke-linecap: round; }
+  .route { fill: none; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 0.2s, stroke 0.2s; }
+  .route.straight { stroke: var(--green); filter: drop-shadow(0 0 5px rgba(34,197,94,0.65)); }
+  .route.diverge { stroke: var(--amber); filter: drop-shadow(0 0 5px rgba(245,158,11,0.65)); }
+  .route.active { opacity: 0.95; }
+  .route.active-dim { opacity: 0.42; }
+
+  .buffer-stop { stroke: #ef4444; stroke-width: 4; stroke-linecap: round; }
+  .dim-label { fill: #516379; font-size: 13px; font-weight: 600; font-family: ui-monospace, monospace; }
+  .siding-label { fill: #6c829e; font-size: 11px; font-weight: 600; pointer-events: none; }
+
+  .turnout-node { cursor: pointer; }
+  .turnout-ring {
+    fill: #0f172a; stroke: #64748b; stroke-width: 2.5;
+    transition: stroke 0.18s, fill 0.18s, r 0.15s;
+  }
+  .turnout-node:hover .turnout-ring { stroke: #e2e8f0; fill: #1e293b; }
+  .turnout-node.pos-1 .turnout-ring { stroke: var(--green); fill: #0d2818; }
+  .turnout-node.pos-0 .turnout-ring { stroke: var(--amber); fill: #2b1d07; }
+  .turnout-node.energized .turnout-ring { stroke: #fff; stroke-width: 3.5; }
+  .turnout-text {
+    fill: #e2e8f0; font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: central;
+    pointer-events: none;
+  }
+  .turnout-node.pos-1 .turnout-text { fill: #86efac; }
+  .turnout-node.pos-0 .turnout-text { fill: #fde68a; }
+  .turnout-sub {
+    fill: #94a3b8; font-size: 10px; font-weight: 700; text-anchor: middle;
+    pointer-events: none;
+  }
+
+  .hw-box { fill: #111827; stroke: #334155; stroke-width: 1.5; rx: 6; }
+  .hw-box.online { stroke: rgba(34,197,94,0.65); fill: #0d2018; }
+  .hw-label { fill: #94a3b8; font-size: 10.5px; font-weight: 700; text-anchor: middle; font-family: ui-monospace, monospace; }
+  .hw-box.online + .hw-label { fill: #86efac; }
+
+  /* Turnout quick-strip below map */
+  .turnout-grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  @media (max-width: 700px) {
+    .turnout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .t-btn {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+    padding: 8px 10px; text-align: left;
+  }
+  .t-btn .t-top { display: flex; width: 100%; justify-content: space-between; align-items: center; }
+  .t-btn .t-id { font-weight: 800; font-size: 13px; }
+  .t-btn .t-state { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: #1f2d3d; color: var(--muted); }
+  .t-btn .t-name { font-size: 11px; color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+  .t-btn.pos-1 { border-color: rgba(34,197,94,0.5); background: rgba(34,197,94,0.08); }
+  .t-btn.pos-1 .t-state { background: var(--green-dim); color: #86efac; }
+  .t-btn.pos-0 { border-color: rgba(245,158,11,0.55); background: rgba(245,158,11,0.09); }
+  .t-btn.pos-0 .t-state { background: var(--amber-dim); color: #fde68a; }
+
+  /* Locomotive controller */
+  .loco-selector {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
+  }
+  .loco-selector .arrow-btn { padding: 8px 12px; font-size: 16px; line-height: 1; }
+  .loco-active-box {
+    flex: 1; min-width: 0; text-align: center;
+    padding: 8px 10px; border-radius: 8px;
+    background: var(--panel-2); border: 1px solid var(--border);
+  }
+  .loco-active-name { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .loco-active-meta { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, monospace; }
+
+  .loco-pills {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
+  }
+  .loco-pill {
+    padding: 5px 9px; font-size: 12px; border-radius: 7px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .loco-pill.selected {
+    border-color: var(--cyan); background: var(--cyan-dim); color: #e0f2fe;
+  }
+  .loco-pill .spd-tag {
+    font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--green); font-weight: 700;
+  }
+
+  .throttle-box {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; margin-bottom: 12px;
+  }
+  .speed-readout {
+    display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px;
+  }
+  .speed-pct { font-size: 28px; font-weight: 800; font-family: ui-monospace, monospace; }
+  .speed-raw { font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; }
+
+  input[type="range"].speed-slider {
+    width: 100%; height: 10px; margin: 8px 0 12px;
+    accent-color: var(--cyan); cursor: pointer;
+  }
+
+  .step-row {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px;
+  }
+  .step-row button { padding: 8px 4px; font-size: 13px; }
+  .step-row .btn-zero { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+
+  .dir-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  }
+  .dir-btn { padding: 9px; font-size: 13px; }
+  .dir-btn.active-fwd { background: var(--cyan-dim); border-color: var(--cyan); color: #bae6fd; }
+  .dir-btn.active-rev { background: rgba(192,132,252,0.18); border-color: #c084fc; color: #f3e8ff; }
+
+  /* Functions F0-F15 */
+  .fn-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11.5px; color: var(--muted); font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 6px;
+  }
+  .fn-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  }
+  .fn-btn {
+    padding: 7px 4px; font-size: 12px; font-family: ui-monospace, monospace;
+    background: var(--panel-2);
+  }
+  .fn-btn.on {
+    background: var(--amber-dim); border-color: var(--amber); color: #fde68a;
+    box-shadow: inset 0 0 0 1px rgba(245,158,11,0.3);
+  }
+
+  /* Telemetry & devices strip */
+  .telem-row {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px;
+  }
+  .telem-cell {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px;
+  }
+  .telem-k { font-size: 10.5px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .telem-v { font-size: 15px; font-weight: 800; font-family: ui-monospace, monospace; margin-top: 2px; }
+  .telem-sub { font-size: 10.5px; color: var(--muted); font-family: ui-monospace, monospace; }
+
+  /* Full-width bottom log card */
+  .full-span { grid-column: 1 / -1; }
+  .log-box {
+    max-height: 210px; overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px; padding: 8px 12px;
+    background: #0a0f17;
+  }
+  .log-line { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .log-ts { color: #546880; flex: 0 0 auto; }
+  .log-kind { font-weight: 700; flex: 0 0 60px; }
+  .lvl-ok .log-kind { color: var(--green); }
+  .lvl-bad .log-kind { color: var(--red); }
+  .lvl-warn .log-kind { color: var(--amber); }
+  .lvl-info .log-kind { color: var(--cyan); }
+  .lvl-dim .log-kind, .lvl-dim .log-msg { color: #64748b; }
+
+  .mini-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .mini-actions button { padding: 4px 9px; font-size: 12px; }
+
+  #toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 50;
+    background: #1e293b; border: 1px solid var(--amber); color: #fde68a;
+    padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    opacity: 0; pointer-events: none; transform: translateY(8px);
+    transition: opacity 0.18s, transform 0.18s;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  .hint-bar {
+    font-size: 11.5px; color: var(--muted); padding: 0 14px 10px;
+  }
+  kbd {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 4px; padding: 1px 5px; font-size: 11px; color: var(--text);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>🚂 WinterWonderland</span>
+    <small id="bridge-target">connecting…</small>
+  </div>
+
+  <span id="pill-pi" class="pill"><span class="dot"></span>Pi: …</span>
+  <span id="pill-60117" class="pill"><span class="dot"></span>60117: …</span>
+  <span id="pill-power" class="pill"><span class="dot"></span>Power: UNKNOWN</span>
+
+  <button id="btn-arm" class="btn-arm" title="Toggle write control lock">🔒 View Only</button>
+  <button id="btn-go" class="btn-go" title="Track Power ON (System GO)">▶ GO</button>
+  <button id="btn-stop" class="btn-stop" title="Emergency Track STOP (Space)">■ STOP</button>
+</header>
+
+<main>
+  <!-- LEFT: Interactive SVG Schematic + Turnouts -->
+  <section class="card">
+    <div class="card-head">
+      <h2>Interactive Track Map (160 × 100 cm)</h2>
+      <div class="mini-actions">
+        <span style="font-size:11.5px;color:var(--muted)">
+          <span style="color:var(--green)">●</span> Straight &nbsp;
+          <span style="color:var(--amber)">●</span> Diverge
+        </span>
+      </div>
+    </div>
+
+    <div id="map-wrap" class="map-wrap">
+      <svg id="layout-svg" viewBox="0 0 1000 560" aria-label="WinterWonderland Track Plan">
+        <!-- Board border & dimensions -->
+        <rect x="42" y="24" width="916" height="512" rx="14" fill="#0d1520" stroke="#223044" stroke-width="1.5"/>
+        <text x="500" y="17" text-anchor="middle" class="dim-label">160 cm</text>
+        <text x="24" y="280" text-anchor="middle" transform="rotate(-90 24 280)" class="dim-label">100 cm</text>
+
+        <!-- ===== LAYER 1: TRACKBED ===== -->
+        <!-- Outer oval -->
+        <path class="trackbed" d="M 295 120 L 705 120 A 160 160 0 0 1 705 440 L 295 440 A 160 160 0 0 1 295 120 Z"/>
+        <!-- W3 Top Outside Siding -->
+        <path class="trackbed" d="M 365 120 C 405 120, 425 74, 470 74 L 705 74 C 760 74, 815 95, 890 158"/>
+        <!-- W5 Top Inner Diagonal Siding -->
+        <path class="trackbed" d="M 635 120 C 595 120, 575 147, 540 163 L 205 314"/>
+        <!-- W1 Yard Entry Lead -->
+        <path class="trackbed" d="M 365 440 C 405 440, 425 413, 460 397 L 485 386"/>
+        <!-- W2 Lower Yard Siding (Straight from W2) -->
+        <path class="trackbed" d="M 485 386 L 812 239"/>
+        <!-- W2 Upper Yard Siding (Diverging from W2) -->
+        <path class="trackbed" d="M 485 386 C 512 374, 522 330, 558 313 L 794 203"/>
+        <!-- W4 Bottom Outside Siding -->
+        <path class="trackbed" d="M 635 440 C 595 440, 575 486, 530 486 L 295 486 C 240 486, 185 465, 114 404"/>
+        <!-- Isolated programming/display track (24172) -->
+        <path class="trackbed" d="M 642 382 L 724 345" style="opacity:0.55"/>
+
+        <!-- ===== LAYER 2: BASE RAILS ===== -->
+        <path class="rail" d="M 295 120 L 705 120 A 160 160 0 0 1 705 440 L 295 440 A 160 160 0 0 1 295 120 Z"/>
+        <path class="rail" d="M 365 120 C 405 120, 425 74, 470 74 L 705 74 C 760 74, 815 95, 890 158"/>
+        <path class="rail" d="M 635 120 C 595 120, 575 147, 540 163 L 205 314"/>
+        <path class="rail" d="M 365 440 C 405 440, 425 413, 460 397 L 485 386"/>
+        <path class="rail" d="M 485 386 L 812 239"/>
+        <path class="rail" d="M 485 386 C 512 374, 522 330, 558 313 L 794 203"/>
+        <path class="rail" d="M 635 440 C 595 440, 575 486, 530 486 L 295 486 C 240 486, 185 465, 114 404"/>
+        <path class="rail-prog" d="M 642 382 L 724 345"/>
+
+        <!-- ===== LAYER 3: ACTIVE ROUTE HIGHLIGHTS (controlled by W1..W5) ===== -->
+        <!-- W3 routes -->
+        <path id="route-3-1" class="route straight" d="M 365 120 L 500 120"/>
+        <path id="route-3-0" class="route diverge"  d="M 365 120 C 405 120, 425 74, 470 74 L 705 74 C 760 74, 815 95, 890 158"/>
+        <!-- W5 routes -->
+        <path id="route-5-1" class="route straight" d="M 635 120 L 500 120"/>
+        <path id="route-5-0" class="route diverge"  d="M 635 120 C 595 120, 575 147, 540 163 L 205 314"/>
+        <!-- W1 routes -->
+        <path id="route-1-1" class="route straight" d="M 365 440 L 500 440"/>
+        <path id="route-1-0" class="route diverge"  d="M 365 440 C 405 440, 425 413, 460 397 L 485 386"/>
+        <!-- W2 routes -->
+        <path id="route-2-1" class="route straight" d="M 485 386 L 812 239"/>
+        <path id="route-2-0" class="route diverge"  d="M 485 386 C 512 374, 522 330, 558 313 L 794 203"/>
+        <!-- W4 routes -->
+        <path id="route-4-1" class="route straight" d="M 635 440 L 500 440"/>
+        <path id="route-4-0" class="route diverge"  d="M 635 440 C 595 440, 575 486, 530 486 L 295 486 C 240 486, 185 465, 114 404"/>
+
+        <!-- ===== LAYER 4: BUFFER STOPS (977) ===== -->
+        <line class="buffer-stop" x1="883" y1="167" x2="897" y2="149"/>
+        <line class="buffer-stop" x1="201" y1="304" x2="210" y2="324"/>
+        <line class="buffer-stop" x1="789" y1="193" x2="799" y2="213"/>
+        <line class="buffer-stop" x1="807" y1="229" x2="817" y2="249"/>
+        <line class="buffer-stop" x1="121" y1="395" x2="107" y2="413"/>
+
+        <!-- Siding labels -->
+        <text x="585" y="61" text-anchor="middle" class="siding-label">Top Outside Siding (W3)</text>
+        <text x="348" y="232" text-anchor="middle" transform="rotate(-24.3 348 232)" class="siding-label">Top Inner Siding (W5)</text>
+        <text x="676" y="239" text-anchor="middle" transform="rotate(-24.3 676 239)" class="siding-label">Yard Upper</text>
+        <text x="698" y="309" text-anchor="middle" transform="rotate(-24.3 698 309)" class="siding-label">Yard Lower</text>
+        <text x="415" y="510" text-anchor="middle" class="siding-label">Bottom Outside Siding (W4)</text>
+
+        <!-- ===== LAYER 5: CLICKABLE TURNOUT NODES (W1..W5) ===== -->
+        <g id="node-1" class="turnout-node" data-addr="1" transform="translate(365, 440)">
+          <circle r="30" fill="transparent"/>
+          <circle class="turnout-ring" r="18"/>
+          <text class="turnout-text" y="-1">W1</text>
+          <text id="sub-1" class="turnout-sub" y="29">?</text>
+        </g>
+
+        <g id="node-2" class="turnout-node" data-addr="2" transform="translate(485, 386)">
+          <circle r="30" fill="transparent"/>
+          <circle class="turnout-ring" r="18"/>
+          <text class="turnout-text" y="-1">W2</text>
+          <text id="sub-2" class="turnout-sub" y="29">?</text>
+        </g>
+
+        <g id="node-3" class="turnout-node" data-addr="3" transform="translate(365, 120)">
+          <circle r="30" fill="transparent"/>
+          <circle class="turnout-ring" r="18"/>
+          <text class="turnout-text" y="-1">W3</text>
+          <text id="sub-3" class="turnout-sub" y="-25">?</text>
+        </g>
+
+        <g id="node-4" class="turnout-node" data-addr="4" transform="translate(635, 440)">
+          <circle r="30" fill="transparent"/>
+          <circle class="turnout-ring" r="18"/>
+          <text class="turnout-text" y="-1">W4</text>
+          <text id="sub-4" class="turnout-sub" y="29">?</text>
+        </g>
+
+        <g id="node-5" class="turnout-node" data-addr="5" transform="translate(635, 120)">
+          <circle r="30" fill="transparent"/>
+          <circle class="turnout-ring" r="18"/>
+          <text class="turnout-text" y="-1">W5</text>
+          <text id="sub-5" class="turnout-sub" y="-25">?</text>
+        </g>
+
+        <!-- ===== LAYER 6: HARDWARE BADGES (Bottom Right, like layout.png) ===== -->
+        <g transform="translate(712, 488)">
+          <rect id="hw-ms2" class="hw-box" x="0" y="0" width="76" height="32"/>
+          <text class="hw-label" x="38" y="20">60653 MS2</text>
+
+          <rect id="hw-gb" class="hw-box" x="84" y="0" width="74" height="32"/>
+          <text class="hw-label" x="121" y="20">60116 GB</text>
+
+          <rect id="hw-wlan" class="hw-box" x="166" y="0" width="76" height="32"/>
+          <text class="hw-label" x="204" y="20">60667 WL</text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Turnout quick buttons -->
+    <div id="turnout-grid" class="turnout-grid"></div>
+    <div class="hint-bar">
+      Click any turnout on the map or press <kbd>1</kbd>–<kbd>5</kbd> to toggle · <kbd>Space</kbd> Emergency STOP · <kbd>←</kbd><kbd>→</kbd> Select loco · <kbd>↑</kbd><kbd>↓</kbd> Speed
+    </div>
+  </section>
+
+  <!-- RIGHT: Locomotive Controller + Gleisbox Telemetry -->
+  <section class="card">
+    <div class="card-head">
+      <h2>Locomotive Controller</h2>
+      <div class="mini-actions">
+        <button id="btn-roster" title="Pull MS2 lokliste">↻ Roster</button>
+        <button id="btn-ping" title="Send CAN Ping">Ping</button>
+      </div>
+    </div>
+
+    <div class="card-body">
+      <div class="loco-selector">
+        <button id="btn-prev-loco" class="arrow-btn" title="Previous locomotive (←)">◀</button>
+        <div class="loco-active-box">
+          <div id="loco-name" class="loco-active-name">Waiting for MS2 roster…</div>
+          <div id="loco-meta" class="loco-active-meta">—</div>
+        </div>
+        <button id="btn-next-loco" class="arrow-btn" title="Next locomotive (→)">▶</button>
+      </div>
+
+      <div id="loco-pills" class="loco-pills"></div>
+
+      <div class="throttle-box">
+        <div class="speed-readout">
+          <span id="speed-pct" class="speed-pct">0.0%</span>
+          <span id="speed-raw" class="speed-raw">0 / 1000</span>
+        </div>
+
+        <input id="speed-slider" class="speed-slider" type="range" min="0" max="1000" step="10" value="0">
+
+        <div class="step-row">
+          <button data-delta="-50" title="Decrease 5%">−5%</button>
+          <button data-delta="-10" title="Decrease 1%">−1%</button>
+          <button id="btn-loco-stop" class="btn-zero" title="Stop selected locomotive">0 STOP</button>
+          <button data-delta="10" title="Increase 1%">+1%</button>
+          <button data-delta="50" title="Increase 5%">+5%</button>
+        </div>
+
+        <div class="dir-row">
+          <button id="btn-dir-rev" class="dir-btn">◀ REV</button>
+          <button id="btn-dir-fwd" class="dir-btn">FWD ▶</button>
+        </div>
+      </div>
+
+      <div class="fn-head">
+        <span>Functions (F0–F15)</span>
+        <span id="fn-active-count">0 active</span>
+      </div>
+      <div id="fn-grid" class="fn-grid"></div>
+
+      <!-- Gleisbox Telemetry -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+        <span style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--muted)">
+          Gleisbox Telemetry
+        </span>
+        <button id="btn-telem" style="padding:3px 9px;font-size:11.5px">↻ Read</button>
+      </div>
+      <div class="telem-row">
+        <div class="telem-cell">
+          <div class="telem-k">Current</div>
+          <div id="t-curr" class="telem-v">—</div>
+          <div id="t-curr-raw" class="telem-sub">raw —</div>
+        </div>
+        <div class="telem-cell">
+          <div class="telem-k">Voltage</div>
+          <div id="t-volt" class="telem-v">—</div>
+          <div id="t-volt-raw" class="telem-sub">raw —</div>
+        </div>
+        <div class="telem-cell">
+          <div class="telem-k">Temp</div>
+          <div id="t-temp" class="telem-v">—</div>
+          <div id="t-temp-raw" class="telem-sub">raw —</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BOTTOM: Live CAN Bus Event Log -->
+  <section class="card full-span">
+    <div class="card-head">
+      <h2>Live CAN Event Log <span id="rate-label" style="font-weight:500;text-transform:none;letter-spacing:0"></span></h2>
+      <div class="mini-actions">
+        <button id="btn-filter">Clean View</button>
+        <button id="btn-clear-log">Clear</button>
+      </div>
+    </div>
+    <div id="log-box" class="log-box"></div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  let state = null;
+  let armed = false;
+  let cleanFeed = true;
+  let selectedLocoUid = null;
+  let sliderDragging = false;
+  let sliderDebounce = null;
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function requireArmed(actionLabel) {
+    if (state && state.read_only) {
+      showToast("Server is in --read-only mode");
+      return false;
+    }
+    if (!armed) {
+      const btn = $("btn-arm");
+      btn.classList.remove("pulse-warn");
+      void btn.offsetWidth;
+      btn.classList.add("pulse-warn");
+      showToast(`Unlock "Arm Control" first to ${actionLabel}`);
+      return false;
+    }
+    return true;
+  }
+
+  async function apiPost(path, body = {}) {
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        showToast(json.error || json.message || `Command failed (${res.status})`);
+      }
+      return json;
+    } catch (err) {
+      showToast(`Network error: ${err.message}`);
+      return { ok: false };
+    }
+  }
+
+  function currentLoco() {
+    if (!state || !state.locos.length) return null;
+    let found = state.locos.find((l) => l.uid === selectedLocoUid);
+    if (!found) {
+      found = state.locos[0];
+      selectedLocoUid = found.uid;
+    }
+    return found;
+  }
+
+  function stepLoco(delta) {
+    if (!state || !state.locos.length) return;
+    const idx = state.locos.findIndex((l) => l.uid === selectedLocoUid);
+    const next = (idx < 0 ? 0 : idx + delta + state.locos.length) % state.locos.length;
+    selectedLocoUid = state.locos[next].uid;
+    renderLocoSection();
+  }
+
+  function setSpeed(newSpeed) {
+    const loco = currentLoco();
+    if (!loco) return;
+    if (!requireArmed("change locomotive speed")) return;
+    const clamped = Math.max(0, Math.min(1000, Math.round(newSpeed)));
+    apiPost("/api/loco/speed", { uid: loco.uid, speed: clamped });
+  }
+
+  // Build F0..F15 buttons once
+  const fnGrid = $("fn-grid");
+  for (let i = 0; i < 16; i++) {
+    const b = document.createElement("button");
+    b.className = "fn-btn";
+    b.dataset.fn = String(i);
+    b.textContent = i === 0 ? "F0 💡" : `F${i}`;
+    b.addEventListener("click", () => {
+      const loco = currentLoco();
+      if (!loco) return;
+      if (!requireArmed(`toggle F${i}`)) return;
+      const isOn = loco.funcs.includes(i);
+      apiPost("/api/loco/func", { uid: loco.uid, fn: i, on: !isOn });
+    });
+    fnGrid.appendChild(b);
+  }
+
+  // Wire header controls
+  $("btn-arm").addEventListener("click", () => {
+    if (state && state.read_only) {
+      showToast("Server was launched with --read-only");
+      return;
+    }
+    armed = !armed;
+    renderArmState();
+  });
+
+  $("btn-go").addEventListener("click", () => {
+    if (!requireArmed("turn track power ON")) return;
+    apiPost("/api/power", { state: "GO" });
+  });
+
+  // Emergency STOP works even when view-only (unless server is --read-only)
+  $("btn-stop").addEventListener("click", () => {
+    if (state && state.read_only) {
+      showToast("Server is in --read-only mode");
+      return;
+    }
+    apiPost("/api/power", { state: "STOP" });
+  });
+
+  $("btn-ping").addEventListener("click", () => apiPost("/api/ping"));
+  $("btn-roster").addEventListener("click", () => apiPost("/api/roster"));
+  $("btn-telem").addEventListener("click", () => apiPost("/api/telemetry"));
+  $("btn-clear-log").addEventListener("click", () => apiPost("/api/clear-log"));
+  $("btn-filter").addEventListener("click", () => {
+    cleanFeed = !cleanFeed;
+    $("btn-filter").textContent = cleanFeed ? "Clean View" : "All Frames";
+    renderEvents();
+  });
+
+  // Wire loco selector & throttle controls
+  $("btn-prev-loco").addEventListener("click", () => stepLoco(-1));
+  $("btn-next-loco").addEventListener("click", () => stepLoco(1));
+
+  document.querySelectorAll(".step-row button[data-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const loco = currentLoco();
+      if (!loco) return;
+      setSpeed(loco.speed + Number(btn.dataset.delta));
+    });
+  });
+
+  $("btn-loco-stop").addEventListener("click", () => {
+    const loco = currentLoco();
+    if (!loco) return;
+    if (state && state.read_only) {
+      showToast("Server is in --read-only mode");
+      return;
+    }
+    apiPost("/api/loco/stop", { uid: loco.uid });
+  });
+
+  $("btn-dir-fwd").addEventListener("click", () => {
+    const loco = currentLoco();
+    if (!loco || !requireArmed("set direction FWD")) return;
+    apiPost("/api/loco/dir", { uid: loco.uid, direction: 1 });
+  });
+
+  $("btn-dir-rev").addEventListener("click", () => {
+    const loco = currentLoco();
+    if (!loco || !requireArmed("set direction REV")) return;
+    apiPost("/api/loco/dir", { uid: loco.uid, direction: 2 });
+  });
+
+  const slider = $("speed-slider");
+  slider.addEventListener("pointerdown", () => { sliderDragging = true; });
+  window.addEventListener("pointerup", () => { sliderDragging = false; });
+  window.addEventListener("pointercancel", () => { sliderDragging = false; });
+  slider.addEventListener("input", () => {
+    const val = Number(slider.value);
+    $("speed-pct").textContent = `${(val / 10).toFixed(1)}%`;
+    $("speed-raw").textContent = `${val} / 1000`;
+    clearTimeout(sliderDebounce);
+    sliderDebounce = setTimeout(() => setSpeed(val), 75);
+  });
+
+  // Wire SVG turnout clicks
+  document.querySelectorAll(".turnout-node").forEach((node) => {
+    node.addEventListener("click", () => {
+      const addr = Number(node.dataset.addr);
+      if (!requireArmed(`throw W${addr}`)) return;
+      apiPost("/api/turnout", { address: addr, position: "toggle" });
+    });
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener("keydown", (e) => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (!(state && state.read_only)) apiPost("/api/power", { state: "STOP" });
+    } else if (e.key >= "1" && e.key <= "5") {
+      const addr = Number(e.key);
+      if (requireArmed(`throw W${addr}`)) apiPost("/api/turnout", { address: addr, position: "toggle" });
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault(); stepLoco(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault(); stepLoco(1);
+    } else if (e.key === "ArrowUp" || e.key === "+") {
+      e.preventDefault();
+      const loco = currentLoco();
+      if (loco) setSpeed(loco.speed + 50);
+    } else if (e.key === "ArrowDown" || e.key === "-") {
+      e.preventDefault();
+      const loco = currentLoco();
+      if (loco) setSpeed(loco.speed - 50);
+    }
+  });
+
+  function renderArmState() {
+    const btn = $("btn-arm");
+    if (state && state.read_only) {
+      btn.textContent = "🔒 Read-Only";
+      btn.classList.remove("armed");
+      btn.disabled = true;
+    } else if (armed) {
+      btn.textContent = "🔓 Armed";
+      btn.classList.add("armed");
+      btn.disabled = false;
+    } else {
+      btn.textContent = "🔒 View Only";
+      btn.classList.remove("armed");
+      btn.disabled = false;
+    }
+  }
+
+  function renderHeader() {
+    const b = state.bridge;
+    $("bridge-target").textContent = `${b.host}:${b.port}`;
+
+    const pillPi = $("pill-pi");
+    pillPi.className = "pill " + (b.connected ? "ok" : "bad");
+    pillPi.innerHTML = `<span class="dot"></span>Pi: ${b.connected ? "LINK UP" : "OFFLINE"}`;
+
+    const pill60117 = $("pill-60117");
+    if (b.upstream_connected === true) {
+      pill60117.className = "pill ok";
+      pill60117.innerHTML = `<span class="dot"></span>60117: UP`;
+    } else if (b.upstream_connected === false) {
+      pill60117.className = "pill warn";
+      pill60117.innerHTML = `<span class="dot"></span>60117: DOWN`;
+    } else {
+      pill60117.className = "pill";
+      pill60117.innerHTML = `<span class="dot"></span>60117: —`;
+    }
+
+    const pwr = state.track_power;
+    const pillPwr = $("pill-power");
+    const cls = pwr === "GO" ? "ok" : (pwr === "STOP" || pwr === "OVERLOAD" ? "bad" : (pwr === "HALT" ? "warn" : ""));
+    pillPwr.className = "pill " + cls;
+    pillPwr.innerHTML = `<span class="dot"></span>Power: ${pwr}`;
+
+    $("map-wrap").classList.toggle("power-go", pwr === "GO");
+    $("rate-label").textContent = `· RX ${b.rx_count} (${b.rx_rate}/s) · TX ${b.tx_count}`;
+    renderArmState();
+  }
+
+  function renderMapAndTurnouts() {
+    const byAddr = {};
+    for (const t of state.turnouts) {
+      if (t.proto === "DCC") byAddr[t.address] = t;
+    }
+
+    const w1Diverging = byAddr[1] && byAddr[1].position === 0;
+
+    for (let addr = 1; addr <= 5; addr++) {
+      const t = byAddr[addr];
+      const pos = t ? t.position : null;
+      const node = $(`node-${addr}`);
+      const sub = $(`sub-${addr}`);
+      if (node) {
+        node.classList.toggle("pos-1", pos === 1);
+        node.classList.toggle("pos-0", pos === 0);
+        node.classList.toggle("energized", Boolean(t && t.energized));
+      }
+      if (sub) {
+        sub.textContent = pos === 1 ? "STR ↑" : (pos === 0 ? "DIV ↱" : "?");
+      }
+
+      const r1 = $(`route-${addr}-1`);
+      const r0 = $(`route-${addr}-0`);
+      if (r1 && r0) {
+        r1.classList.remove("active", "active-dim");
+        r0.classList.remove("active", "active-dim");
+        if (addr === 2) {
+          // W2 sits behind W1's diverging yard entry: bright when W1 is open into yard, softer preview otherwise
+          const cls = w1Diverging ? "active" : "active-dim";
+          if (pos === 1) r1.classList.add(cls);
+          else if (pos === 0) r0.classList.add(cls);
+        } else {
+          if (pos === 1) r1.classList.add("active");
+          else if (pos === 0) r0.classList.add("active");
+        }
+      }
+    }
+
+    // Hardware status boxes
+    const types = new Set(state.devices.map((d) => d.dev_type));
+    $("hw-gb").classList.toggle("online", types.has("0x0010"));
+    $("hw-ms2").classList.toggle("online", types.has("0x0030") || types.has("0x0032") || types.has("0x0033"));
+    $("hw-wlan").classList.toggle("online", types.has("0x0035"));
+
+    // Turnout quick-strip buttons
+    const grid = $("turnout-grid");
+    grid.innerHTML = "";
+    for (let addr = 1; addr <= 5; addr++) {
+      const t = byAddr[addr];
+      if (!t) continue;
+      const btn = document.createElement("button");
+      btn.className = "t-btn" + (t.position === 1 ? " pos-1" : (t.position === 0 ? " pos-0" : ""));
+      const stateText = t.position === 1 ? "STR ↑" : (t.position === 0 ? "DIV ↱" : "?");
+      btn.innerHTML = `
+        <div class="t-top"><span class="t-id">${t.label}</span><span class="t-state">${stateText}</span></div>
+        <div class="t-name" title="${t.name}">${t.name}</div>
+      `;
+      btn.addEventListener("click", () => {
+        if (!requireArmed(`throw ${t.label}`)) return;
+        apiPost("/api/turnout", { address: addr, position: "toggle" });
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  function renderLocoSection() {
+    const pills = $("loco-pills");
+    pills.innerHTML = "";
+    const loco = currentLoco();
+
+    for (const l of state.locos) {
+      const b = document.createElement("button");
+      b.className = "loco-pill" + (loco && l.uid === loco.uid ? " selected" : "");
+      b.innerHTML = `<span>${l.name}</span>${l.speed > 0 ? `<span class="spd-tag">${l.speed_pct}%</span>` : ""}`;
+      b.addEventListener("click", () => {
+        selectedLocoUid = l.uid;
+        renderLocoSection();
+      });
+      pills.appendChild(b);
+    }
+
+    if (!loco) {
+      $("loco-name").textContent = "No locomotives loaded";
+      $("loco-meta").textContent = "Click ↻ Roster to pull from MS2";
+      $("speed-pct").textContent = "0.0%";
+      $("speed-raw").textContent = "0 / 1000";
+      if (!sliderDragging) slider.value = "0";
+      $("btn-dir-fwd").classList.remove("active-fwd");
+      $("btn-dir-rev").classList.remove("active-rev");
+      $("fn-active-count").textContent = "0 active";
+      fnGrid.querySelectorAll(".fn-btn").forEach((b) => b.classList.remove("on"));
+      return;
+    }
+
+    $("loco-name").textContent = loco.name;
+    $("loco-meta").textContent = `UID ${loco.uid_hex} · ${loco.direction === 2 ? "◀ REV" : "FWD ▶"}`;
+
+    if (!sliderDragging) {
+      slider.value = String(loco.speed);
+      $("speed-pct").textContent = `${loco.speed_pct.toFixed(1)}%`;
+      $("speed-raw").textContent = `${loco.speed} / 1000`;
+    }
+
+    $("btn-dir-fwd").classList.toggle("active-fwd", loco.direction !== 2);
+    $("btn-dir-rev").classList.toggle("active-rev", loco.direction === 2);
+
+    const activeSet = new Set(loco.funcs);
+    $("fn-active-count").textContent = `${activeSet.size} active`;
+    fnGrid.querySelectorAll(".fn-btn").forEach((b) => {
+      b.classList.toggle("on", activeSet.has(Number(b.dataset.fn)));
+    });
+  }
+
+  function renderTelemetry() {
+    const t = state.telemetry;
+    $("t-curr").textContent = t.current_ma_est !== null ? `~${t.current_ma_est} mA` : "—";
+    $("t-curr-raw").textContent = t.current_raw !== null ? `raw ${t.current_raw}` : "raw —";
+    $("t-volt").textContent = t.voltage_v_est !== null ? `~${t.voltage_v_est} V` : "—";
+    $("t-volt-raw").textContent = t.voltage_raw !== null ? `raw ${t.voltage_raw}` : "raw —";
+    $("t-temp").textContent = t.temp_c_est !== null ? `~${t.temp_c_est} °C` : "—";
+    $("t-temp-raw").textContent = t.temp_raw !== null ? `raw ${t.temp_raw}` : "raw —";
+  }
+
+  function renderEvents() {
+    const box = $("log-box");
+    const items = (state.events || []).filter((e) => !cleanFeed || !e.chatter).slice(-50).reverse();
+    if (!items.length) {
+      box.innerHTML = `<div style="color:var(--muted);padding:6px 0">No events yet.</div>`;
+      return;
+    }
+    box.innerHTML = items.map((e) => `
+      <div class="log-line lvl-${e.level}">
+        <span class="log-ts">${e.ts}</span>
+        <span class="log-kind">${e.kind}</span>
+        <span class="log-msg">${e.message.replace(/</g, "&lt;")}</span>
+      </div>
+    `).join("");
+  }
+
+  function renderAll() {
+    if (!state) return;
+    renderHeader();
+    renderMapAndTurnouts();
+    renderLocoSection();
+    renderTelemetry();
+    renderEvents();
+  }
+
+  // Live SSE stream with automatic reconnect
+  function connectSSE() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try {
+        state = JSON.parse(ev.data);
+        renderAll();
+      } catch (_) {}
+    };
+    es.onerror = () => {
+      es.close();
+      setTimeout(connectSSE, 2000);
+    };
+  }
+
+  // Initial fetch + SSE
+  fetch("/api/state").then((r) => r.json()).then((d) => { state = d; renderAll(); }).catch(() => {});
+  connectSSE();
+})();
+</script>
+</body>
+</html>

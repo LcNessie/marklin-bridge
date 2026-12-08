@@ -17,6 +17,7 @@ A clean, minimal, stdlib-only Python TCP bridge connecting devices on your home 
 - `bridge.py` — Minimal `asyncio` TCP-to-TCP CAN bridge with auto-reconnect, non-reflecting peer fan-out, optional size-capped rotating log file (`--log-file`), and lightweight HTTP JSON `/status` endpoint (`:15732`)
 - `marklin-bridge.service` — Hardened `systemd` unit running non-privileged with RAM-only rotating logs (`/run/marklin-bridge/bridge.log`, zero SD card writes)
 - `mbviewer.py` — Pure-stdlib ANSI/VT100 live terminal dashboard (2-leg Pi Bridge Health, track power, CAN devices, MS2 loco roster with speed bars & functions, DCC turnouts 1–5, Clean/All Frames feed, optional `--control` mode)
+- `webpanel.py` + `webpanel.html` — Pure-stdlib interactive Web Dashboard & *WinterWonderland* SVG Track Map (live SSE updates, clickable turnouts `W1`–`W5`, loco throttle/arrows/functions, Gleisbox telemetry, safety Arm Control lock)
 - `client.py` — Minimal PC/Pi TCP CAN test client (sends Ping or raw frames, prints live decoded frames)
 - `probe.py` — Raspberry Pi network, routing, TCP `15731`, and UDP diagnostic tool
 
@@ -65,7 +66,22 @@ python3 bridge.py --marklin-ip 192.168.160.1 --listen-host 0.0.0.0 --listen-port
 
 *(Optional flags: `--quiet`, `--log-file PATH`, `--log-max-bytes N`, `--status-port 15732` (`0` to disable), `--marklin-iface wlan0`, `--home-iface eth0`.)*
 
-### 3. Live Terminal Dashboard (`mbviewer.py`)
+### 3. Interactive Web Dashboard & Track Map (`webpanel.py`)
+
+Run on your PC **or** directly on the Raspberry Pi (zero pip packages):
+
+```powershell
+python webpanel.py --host 192.168.1.160
+```
+
+Then open **`http://127.0.0.1:8080`** (or **`http://<host-ip>:8080`** from any phone, tablet, or PC on your home LAN).
+
+- **Interactive SVG schematic** of your *WinterWonderland* layout (`Layout/layout.png`) — click `W1`–`W5` on the map (or press `1`–`5`) to throw DCC turnouts and highlight the active path:
+  - `W1` Lower Left (Yard Entry) · `W2` Lower Left Inner (Yard Split) · `W3` Upper Left (Top Outside Siding) · `W4` Lower Right (Bottom Outside Siding) · `W5` Upper Right (Top Inner Siding)
+- **Locomotive controller:** auto-synced MS2 roster with `◀`/`▶` arrows & pills, slider + `-5%`/`-1%`/`0`/`+1%`/`+5%` buttons, `REV`/`FWD`, and `F0`–`F15`
+- **Safety:** starts in **View Only** until you click **Arm Control** (Emergency **STOP** / `Space` always stays one click away; pass `--read-only` to disable all write endpoints server-side)
+
+### 4. Live Terminal Dashboard (`mbviewer.py`)
 
 ```powershell
 python mbviewer.py --host 192.168.1.160
@@ -75,7 +91,7 @@ python mbviewer.py --host 192.168.1.160
 - **Control mode:** add `--control` to unlock `g` (Track GO), `Space` (Track STOP), and `1`–`5` (toggle DCC turnouts 1–5)
 - **Terminal styles:** auto-detects modern terminals (`--emoji` for Windows Terminal / IDE / Linux SSH), classic Windows CMD/PowerShell (`--no-emoji`, CP437-safe), or `--ascii`
 
-### 4. Simple CLI Test & External Clients
+### 5. Simple CLI Test & External Clients
 
 ```powershell
 # Quick 5-second Ping test:
