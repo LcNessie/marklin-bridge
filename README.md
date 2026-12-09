@@ -86,7 +86,9 @@ python3 bridge.py --marklin-ip 192.168.160.1 --listen-host 0.0.0.0 --listen-port
 
 ### 3. Interactive Web Dashboard & Demo Track Map (`webpanel.py`)
 
-> **Note for users with a different layout:** The bridge, locomotive roster/throttle, track power, Gleisbox telemetry, and live CAN feed all work automatically on **any** Märklin layout. The **SVG track schematic** in `webpanel.html` and the 5 default DCC turnouts (`W1`–`W5` in `can_state.py`) are tailored to the author's *WinterWonderland* layout as a **working demo / starting template** — customize `DEFAULT_TURNOUTS` in `can_state.py` and swap the SVG in `webpanel.html` to match your own track plan, or skip `webpanel.py` if you control your layout with Rocrail, iTrain, or an MS WLAN.
+> **Note for users with a different layout:** The bridge, locomotive roster/throttle, track power, Gleisbox telemetry, and live CAN feed all work automatically on **any** Märklin layout. The **SVG track schematic** in `webpanel.html` and the 5 default DCC turnouts (`W1`–`W5` in `can_state.py`) are tailored to the author's *WinterWonderland* layout as a **working demo / starting template** — skip `webpanel.py` if you control your layout with Rocrail, iTrain, or an MS WLAN.
+>
+> **Why `Layout/layout.png` is in this repo:** That track-plan screenshot is the exact visual reference used to generate `webpanel.html`'s SVG schematic. Rather than building a full track-plan editor, the easiest way to adapt the web panel to your own railroad is to draw or screenshot your own track plan (labeling your turnout addresses) and hand it — together with `webpanel.html` and `can_state.py` (`DEFAULT_TURNOUTS`) — to Gemini or another AI to generate your custom schematic.
 
 Run on your PC **or** directly on the Raspberry Pi (zero pip packages):
 
