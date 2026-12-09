@@ -7,7 +7,7 @@ Wants=network-online.target marklin-bridge.service
 Type=simple
 User=marklin-bridge
 Group=marklin-bridge
-WorkingDirectory=/opt/marklin-bridge/Marklin-60117
+WorkingDirectory=/opt/marklin-bridge
 
 # /run is a tmpfs in RAM — zero SD card writes for webpanel logs
 RuntimeDirectory=marklin-webpanel
@@ -18,7 +18,7 @@ RuntimeDirectoryMode=0755
 # To offload this service to another Linux machine, change --host 127.0.0.1
 # to your Pi's LAN IP (e.g. --host 192.168.1.160) — Wants=marklin-bridge.service
 # is a soft dependency and is safely ignored on remote hosts.
-ExecStart=/usr/bin/python3 -B -u /opt/marklin-bridge/Marklin-60117/webpanel.py --host 127.0.0.1 --web-host 0.0.0.0 --web-port 8080 --log-file /run/marklin-webpanel/webpanel.log
+ExecStart=/usr/bin/python3 -B -u /opt/marklin-bridge/webpanel.py --host 127.0.0.1 --web-host 0.0.0.0 --web-port 8080 --log-file /run/marklin-webpanel/webpanel.log
 
 # Keep normal logs off journald; unexpected crash tracebacks still reach journalctl
 StandardOutput=null

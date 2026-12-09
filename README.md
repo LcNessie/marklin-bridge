@@ -31,19 +31,18 @@ Zero external Python packages — pure Python standard library only.
 
 ### 1. Run as `systemd` Services on the Raspberry Pi (Recommended)
 
-Symlink the bridge unit straight from the repo so `git pull` keeps it in sync:
+Clone directly into `/opt/marklin-bridge` and symlink the bridge unit straight from the repo so `git pull` keeps it in sync:
 
 ```bash
-sudo systemctl disable --now marklin-bridge.service 2>/dev/null || true
-sudo rm -f /etc/systemd/system/marklin-bridge.service
-sudo systemctl enable --now /opt/marklin-bridge/Marklin-60117/marklin-bridge.service
+sudo git clone https://github.com/LcNessie/marklin-bridge.git /opt/marklin-bridge
+sudo systemctl enable --now /opt/marklin-bridge/marklin-bridge.service
 sudo systemctl status marklin-bridge.service
 ```
 
 Optionally enable the companion web dashboard service on the same Pi (serves `http://<Pi-IP>:8080`):
 
 ```bash
-sudo systemctl enable --now /opt/marklin-bridge/Marklin-60117/marklin-webpanel.service
+sudo systemctl enable --now /opt/marklin-bridge/marklin-webpanel.service
 sudo systemctl status marklin-webpanel.service
 ```
 

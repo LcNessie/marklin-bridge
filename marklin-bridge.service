@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=marklin-bridge
 Group=marklin-bridge
-WorkingDirectory=/opt/marklin-bridge/Marklin-60117
+WorkingDirectory=/opt/marklin-bridge
 
 # /run is a tmpfs in RAM — zero SD card writes for bridge logs
 RuntimeDirectory=marklin-bridge
@@ -16,7 +16,7 @@ RuntimeDirectoryMode=0755
 # -B skips .pyc writes to SD card; -u disables stdout/stderr buffering.
 # Logs rotate in RAM at 1 MiB x 2 files max (2 MiB total cap).
 # Add --quiet if you only want connect/disconnect/reconnect events.
-ExecStart=/usr/bin/python3 -B -u /opt/marklin-bridge/Marklin-60117/bridge.py --log-file /run/marklin-bridge/bridge.log
+ExecStart=/usr/bin/python3 -B -u /opt/marklin-bridge/bridge.py --log-file /run/marklin-bridge/bridge.log
 
 # Keep normal logs off journald; unexpected crash tracebacks still reach journalctl
 StandardOutput=null
