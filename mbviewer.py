@@ -18,7 +18,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import collections
 import json
 import os
 import re
@@ -30,23 +29,26 @@ import threading
 import time
 import unicodedata
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from can_frame import (
-    CMD_NAMES,
-    DEVICE_TYPES,
-    FRAME_LEN,
-    SYSTEM_SUBCMD_NAMES,
-    CanFrame,
-    iter_frames,
-    make_frame,
-    make_ping,
+from can_frame import iter_frames, make_ping
+from can_state import (
+    DCC_TURNOUT_BASE,
+    MM2_TURNOUT_BASE,
+    CanLayoutState,
+    ConfigStream,
+    DeviceInfo,
+    LocoInfo,
+    TurnoutInfo,
+    decode_track_proto,
+    make_accessory_cmd as _make_accessory_cmd,
+    make_lokliste_request as _make_lokliste_request,
+    make_system_cmd as _make_system_cmd,
+    make_system_query as _make_system_query,
 )
 
 # Choose a distinct hash for our viewer so it never collides with MS2/60667/Gleisbox
 VIEWER_HASH = 0x4712
-DCC_TURNOUT_BASE = 0x3800
-MM2_TURNOUT_BASE = 0x3000
 
 # --- ANSI escape codes ---
 ESC = "\x1b"
@@ -150,17 +152,6 @@ def fmt_uptime(start: float, now: float) -> str:
     if hrs:
         return f"{hrs:02d}:{mins:02d}:{secs:02d}"
     return f"{mins:02d}:{secs:02d}"
-
-
-def decode_track_proto(mask: int) -> str:
-    parts: list[str] = []
-    if mask & 0x01:
-        parts.append("MM2")
-    if mask & 0x02:
-        parts.append("mfx")
-    if mask & 0x04:
-        parts.append("DCC")
-    return "+".join(parts) if parts else f"0x{mask:02X}"
 
 
 def _supports_emoji() -> bool:
@@ -273,46 +264,7 @@ class TerminalIO:
             return sys.stdin.read(1)
 
 
-# --- Live CAN state model ---
-@dataclass
-class DeviceInfo:
-    uid: int
-    hash_val: int
-    ver_hi: int
-    ver_lo: int
-    dev_type: int
-    name: str
-    last_seen: float = 0.0
-    pings: int = 0
-
-
-@dataclass
-class LocoInfo:
-    uid: int
-    name: str
-    speed: int = 0  # 0..1000
-    direction: int = 0  # 0=unknown, 1=FWD, 2=REV
-    funcs: set[int] = field(default_factory=set)
-    last_seen: float = 0.0
-    roster_idx: int = 999
-
-
-@dataclass
-class TurnoutInfo:
-    uid: int
-    address: int
-    proto: str  # "DCC" or "MM2"
-    position: int | None = None  # 0=Diverging/Red, 1=Straight/Green
-    energized: bool = False
-    last_seen: float = 0.0
-
-
-@dataclass
-class ConfigStream:
-    expected_len: int
-    buf: bytearray = field(default_factory=bytearray)
-
-
+# --- Terminal glyph themes & ANSI state wrapper ---
 @dataclass(frozen=True)
 class GlyphSet:
     tl: str
@@ -374,42 +326,33 @@ def _select_glyphs(style: str | None) -> GlyphSet:
     return GLYPHS_EMOJI if _supports_emoji() else GLYPHS_CLASSIC
 
 
-class LayoutState:
+_KIND_COLORS = {
+    "FOUND": FG_CYAN,
+    "ROSTER": FG_CYAN,
+    "MFX": f"{FG_CYAN}{BOLD}",
+    "LINK": FG_GREEN,
+    "SPEED": FG_GREEN,
+    "DIR": FG_CYAN,
+    "FUNC": FG_YELLOW,
+    "L-STOP": FG_YELLOW,
+    "SWITCH": FG_MAGENTA,
+    "PROTO": FG_BLUE,
+    "TELEM": FG_BLUE,
+    "CONFIG": FG_BLUE,
+    "ALERT": f"{FG_RED}{BOLD}",
+}
+
+
+class LayoutState(CanLayoutState):
+    """ANSI terminal dashboard state built on shared CanLayoutState."""
+
     def __init__(
         self, host: str, port: int, control_enabled: bool, style: str | None = None
     ) -> None:
-        self.host = host
-        self.port = port
+        super().__init__(host, port, default_loco_direction=0, event_maxlen=400)
         self.control_enabled = control_enabled
         self.glyphs = _select_glyphs(style)
-
-        self.started_at = time.monotonic()
-        self.connected = False
-        self.connected_at = 0.0
-        self.local_addr = ""
-        self.conn_error = ""
-
-        self.rx_count = 0
-        self.tx_count = 0
-        self.rx_times: collections.deque[float] = collections.deque()
-
-        self.bridge_status: dict | None = None
-        self.bridge_status_ts: float = 0.0
-
-        self.track_power = "UNKNOWN"  # "GO", "STOP", "HALT", "OVERLOAD", "UNKNOWN"
-        self.track_proto: int | None = None
-        self.telemetry: dict[int, int] = {}  # Gleisbox channel -> raw 16-bit value
-
-        self.devices: dict[int, DeviceInfo] = {}
-        self.locos: dict[int, LocoInfo] = {}
-        self.turnouts: dict[int, TurnoutInfo] = {
-            DCC_TURNOUT_BASE + i: TurnoutInfo(uid=DCC_TURNOUT_BASE + i, address=i + 1, proto="DCC")
-            for i in range(5)
-        }
-        self._config_streams: dict[int, ConfigStream] = {}
-
         self.clean_feed = True
-        self.events: collections.deque[tuple[str, str, bool]] = collections.deque(maxlen=400)
         self.status_banner = ""
         self.status_banner_until = 0.0
 
@@ -417,338 +360,23 @@ class LayoutState:
         self.status_banner = msg
         self.status_banner_until = time.monotonic() + duration
 
-    def add_event(self, text: str, *, is_chatter: bool = False) -> None:
+    def on_roster_loaded(self, count: int) -> None:
+        self.set_banner(f"Synced MS2 roster ({count} locos)")
+
+    def add_event(
+        self, kind: str, message: str = "", *, level: str = "info", chatter: bool = False
+    ) -> None:
         ts = time.strftime("%H:%M:%S")
-        self.events.append((ts, text, is_chatter))
-
-    def rx_rate(self, now: float) -> float:
-        cutoff = now - 5.0
-        while self.rx_times and self.rx_times[0] < cutoff:
-            self.rx_times.popleft()
-        return len(self.rx_times) / 5.0
-
-    def upstream_up(self, now: float) -> bool | None:
-        """Return upstream 60117 TCP state from /status, or None if unavailable."""
-        if self.bridge_status and (now - self.bridge_status_ts) < 10.0:
-            return bool(self.bridge_status.get("marklin", {}).get("upstream_connected", False))
-        return None
-
-    def _ensure_loco(self, uid: int) -> LocoInfo:
-        loco = self.locos.get(uid)
-        if loco is None:
-            loco = LocoInfo(uid=uid, name=f"Loco 0x{uid:04X}")
-            self.locos[uid] = loco
-        return loco
-
-    def _parse_config_text(self, text: str) -> None:
-        if "[lokliste]" in text:
-            idx = 0
-            cur_name: str | None = None
-            cur_uid: int | None = None
-
-            def flush() -> None:
-                nonlocal cur_name, cur_uid
-                if cur_uid is not None and cur_name:
-                    existing = self.locos.get(cur_uid)
-                    if existing is None:
-                        self.locos[cur_uid] = LocoInfo(
-                            uid=cur_uid, name=cur_name, roster_idx=idx
-                        )
-                    else:
-                        existing.name = cur_name
-                        existing.roster_idx = idx
-                cur_name = None
-                cur_uid = None
-
-            for raw_line in text.splitlines():
-                line = raw_line.strip()
-                if line.startswith(".idx="):
-                    flush()
-                    try:
-                        idx = int(line.split("=", 1)[1])
-                    except ValueError:
-                        pass
-                elif line.startswith(".name="):
-                    cur_name = line.split("=", 1)[1].strip()
-                elif line.startswith(".uid="):
-                    try:
-                        cur_uid = int(line.split("=", 1)[1].strip(), 0)
-                    except ValueError:
-                        pass
-            flush()
-            self.set_banner(f"Synced MS2 roster ({len(self.locos)} locos)")
-            self.add_event(f"{FG_CYAN}ROSTER{RESET} Loaded {len(self.locos)} locos from MS2 lokliste")
-        elif "[lokomotive]" in text:
-            uid: int | None = None
-            name: str | None = None
-            for raw_line in text.splitlines():
-                line = raw_line.strip()
-                if line.startswith(".uid=") and uid is None:
-                    try:
-                        uid = int(line.split("=", 1)[1].strip(), 0)
-                    except ValueError:
-                        pass
-                elif line.startswith(".name=") and name is None:
-                    name = line.split("=", 1)[1].strip()
-            if uid is not None and name:
-                loco = self._ensure_loco(uid)
-                loco.name = name
-
-    def handle_frame(self, f: CanFrame, now: float) -> None:
-        self.rx_count += 1
-        self.rx_times.append(now)
-
-        # Update device last-seen if we already know its hash
-        for dev in self.devices.values():
-            if dev.hash_val == f.hash_val:
-                dev.last_seen = now
-
-        cmd = f.command
-        data = f.data
-
-        # --- PING (0x18) ---
-        if cmd == 0x18:
-            if f.response and f.dlc == 8:
-                uid = int.from_bytes(data[0:4], "big")
-                ver_hi, ver_lo = data[4], data[5]
-                dev_type = int.from_bytes(data[6:8], "big")
-                name = DEVICE_TYPES.get(dev_type, f"Device 0x{dev_type:04X}")
-                dev = self.devices.get(uid)
-                if dev is None:
-                    dev = DeviceInfo(
-                        uid=uid,
-                        hash_val=f.hash_val,
-                        ver_hi=ver_hi,
-                        ver_lo=ver_lo,
-                        dev_type=dev_type,
-                        name=name,
-                    )
-                    self.devices[uid] = dev
-                    self.add_event(
-                        f"{FG_CYAN}FOUND {RESET} {name} (uid=0x{uid:08X}, v{ver_hi}.{ver_lo})",
-                        is_chatter=False,
-                    )
-                dev.hash_val = f.hash_val
-                dev.ver_hi = ver_hi
-                dev.ver_lo = ver_lo
-                dev.last_seen = now
-                dev.pings += 1
-                self.add_event(
-                    f"{FG_GRAY}PING  {RESET} RESP {name} v{ver_hi}.{ver_lo} (0x{f.hash_val:04X})",
-                    is_chatter=True,
-                )
-            else:
-                self.add_event(
-                    f"{FG_GRAY}PING  {RESET} REQ  from hash=0x{f.hash_val:04X}",
-                    is_chatter=True,
-                )
-            return
-
-        # --- SYSTEM (0x00) ---
-        if cmd == 0x00 and f.dlc >= 5:
-            uid = int.from_bytes(data[0:4], "big")
-            sub = data[4]
-            sub_name = SYSTEM_SUBCMD_NAMES.get(sub, f"0x{sub:02X}")
-            tag = "RESP" if f.response else "REQ "
-            if sub == 0x00:
-                prev = self.track_power
-                self.track_power = "STOP"
-                self.add_event(
-                    f"{FG_RED}{BOLD}SYSTEM{RESET} {tag} {FG_RED}STOP{RESET} (track power OFF)",
-                    is_chatter=(not f.response) or (prev == "STOP"),
-                )
-            elif sub == 0x01:
-                prev = self.track_power
-                self.track_power = "GO"
-                self.add_event(
-                    f"{FG_GREEN}{BOLD}SYSTEM{RESET} {tag} {FG_GREEN}GO{RESET} (track power ON)",
-                    is_chatter=(not f.response) or (prev == "GO"),
-                )
-            elif sub == 0x02:
-                self.track_power = "HALT"
-                self.add_event(
-                    f"{FG_YELLOW}{BOLD}SYSTEM{RESET} {tag} {FG_YELLOW}HALT{RESET}",
-                    is_chatter=not f.response,
-                )
-            elif sub == 0x03:
-                loco = self._ensure_loco(uid)
-                was_moving = loco.speed > 0
-                loco.speed = 0
-                loco.last_seen = now
-                self.add_event(
-                    f"{FG_YELLOW}L-STOP{RESET} {tag} {loco.name} (0x{uid:04X})",
-                    is_chatter=(not f.response) or (not was_moving),
-                )
-            elif sub == 0x08 and f.dlc >= 6:
-                changed = self.track_proto != data[5]
-                self.track_proto = data[5]
-                self.add_event(
-                    f"{FG_BLUE}PROTO {RESET} {tag} {decode_track_proto(data[5])}",
-                    is_chatter=(not f.response) or (not changed),
-                )
-            elif sub == 0x0A:
-                self.track_power = "OVERLOAD"
-                self.add_event(f"{FG_RED}{BOLD}ALERT {RESET} {FG_RED}TRACK OVERLOAD!{RESET}")
-            elif sub == 0x0B and f.response and f.dlc == 8:
-                ch = data[5]
-                val = int.from_bytes(data[6:8], "big")
-                self.telemetry[ch] = val
-                self.add_event(f"{FG_BLUE}TELEM {RESET} Ch{ch} = 0x{val:04X} ({val})", is_chatter=True)
-            else:
-                self.add_event(f"{FG_BLUE}SYSTEM{RESET} {tag} {sub_name} uid=0x{uid:08X}", is_chatter=not f.response)
-            return
-
-        # --- MFX DISCOVERY / BIND / VERIFY (0x01, 0x02, 0x03) ---
-        if cmd == 0x01:
-            mfxuid = int.from_bytes(data[0:4], "big")
-            bits = data[4] if f.dlc >= 5 else 0
-            self.add_event(
-                f"{FG_GRAY}MFX-? {RESET} discovery uid=0x{mfxuid:08X} bits={bits} (dlc={f.dlc})",
-                is_chatter=True,
-            )
-            return
-
-        if cmd == 0x02 and f.dlc >= 6:
-            mfxuid = int.from_bytes(data[0:4], "big")
-            sid = int.from_bytes(data[4:6], "big")
-            loco_uid = 0x4000 | sid
-            loco = self._ensure_loco(loco_uid)
-            loco.last_seen = now
-            if f.response:
-                self.add_event(
-                    f"{FG_CYAN}{BOLD}MFX   {RESET} Bound {BOLD}{loco.name}{RESET} "
-                    f"(mfxuid=0x{mfxuid:08X} -> 0x{loco_uid:04X})",
-                    is_chatter=False,
-                )
-            else:
-                self.add_event(
-                    f"{FG_GRAY}MFX   {RESET} REQ bind mfxuid=0x{mfxuid:08X} -> sid={sid}",
-                    is_chatter=True,
-                )
-            return
-
-        if cmd == 0x03 and f.dlc >= 6:
-            mfxuid = int.from_bytes(data[0:4], "big")
-            sid = int.from_bytes(data[4:6], "big")
-            tag = "RESP" if f.response else "REQ "
-            self.add_event(
-                f"{FG_GRAY}MFX-V {RESET} {tag} verify mfxuid=0x{mfxuid:08X} sid={sid}",
-                is_chatter=True,
-            )
-            return
-
-        # --- LOCO SPEED (0x04) ---
-        if cmd == 0x04 and f.dlc >= 6:
-            uid = int.from_bytes(data[0:4], "big")
-            spd = min(1000, int.from_bytes(data[4:6], "big"))
-            loco = self._ensure_loco(uid)
-            changed = loco.speed != spd
-            loco.speed = spd
-            loco.last_seen = now
-            if f.response:
-                pct = loco.speed / 10.0
-                self.add_event(
-                    f"{FG_GREEN}SPEED {RESET} {loco.name:<16s} -> {pct:5.1f}% ({loco.speed}/1000)",
-                    is_chatter=not changed,
-                )
-            return
-
-        # --- LOCO DIR (0x05) ---
-        if cmd == 0x05 and f.dlc >= 5:
-            uid = int.from_bytes(data[0:4], "big")
-            d = data[4]
-            loco = self._ensure_loco(uid)
-            changed = (d in (1, 2)) and (loco.direction != d)
-            if d in (1, 2):
-                loco.direction = d
-            loco.last_seen = now
-            if f.response:
-                arrow = (
-                    f"{FG_CYAN}{self.glyphs.fwd} FWD{RESET}"
-                    if d == 1
-                    else (f"{FG_MAGENTA}{self.glyphs.rev} REV{RESET}" if d == 2 else f"dir={d}")
-                )
-                self.add_event(
-                    f"{FG_CYAN}DIR   {RESET} {loco.name:<16s} -> {arrow}",
-                    is_chatter=not changed,
-                )
-            return
-
-        # --- LOCO FUNC (0x06) ---
-        if cmd == 0x06 and f.dlc >= 6:
-            uid = int.from_bytes(data[0:4], "big")
-            fn = data[4]
-            val = bool(data[5])
-            loco = self._ensure_loco(uid)
-            was_on = fn in loco.funcs
-            changed = val != was_on
-            if val:
-                loco.funcs.add(fn)
-            else:
-                loco.funcs.discard(fn)
-            loco.last_seen = now
-            if f.response:
-                state_txt = f"{FG_YELLOW}{BOLD}ON{RESET}" if val else f"{FG_GRAY}off{RESET}"
-                self.add_event(
-                    f"{FG_YELLOW}FUNC  {RESET} {loco.name:<16s} F{fn:<2d} {state_txt}",
-                    is_chatter=not changed,
-                )
-            return
-
-        # --- ACCESSORY / TURNOUT (0x0B) ---
-        if cmd == 0x0B and f.dlc >= 6:
-            uid = int.from_bytes(data[0:4], "big")
-            pos = data[4]
-            pwr = bool(data[5])
-            if uid >= DCC_TURNOUT_BASE:
-                proto = "DCC"
-                addr = (uid - DCC_TURNOUT_BASE) + 1
-            elif uid >= MM2_TURNOUT_BASE:
-                proto = "MM2"
-                addr = (uid - MM2_TURNOUT_BASE) + 1
-            else:
-                proto = "ACC"
-                addr = uid
-            t = self.turnouts.get(uid)
-            if t is None:
-                t = TurnoutInfo(uid=uid, address=addr, proto=proto)
-                self.turnouts[uid] = t
-            t.position = pos
-            t.energized = pwr
-            t.last_seen = now
-            if f.response and pwr:
-                aspect = f"{FG_GREEN}STRAIGHT{RESET}" if pos == 1 else f"{FG_YELLOW}DIVERGE{RESET}"
-                self.add_event(f"{FG_MAGENTA}SWITCH{RESET} {proto} #{addr} (0x{uid:04X}) -> {aspect}")
-            return
-
-        # --- CONFIG DATA STREAM (0x21) ---
-        if cmd == 0x21:
-            if f.dlc in (6, 7):
-                expected = int.from_bytes(data[0:4], "big")
-                if 0 < expected <= 65536:
-                    self._config_streams[f.hash_val] = ConfigStream(expected_len=expected)
-            elif f.dlc == 8:
-                stream = self._config_streams.get(f.hash_val)
-                if stream is not None:
-                    stream.buf.extend(data)
-                    if len(stream.buf) >= stream.expected_len:
-                        raw = bytes(stream.buf[: stream.expected_len])
-                        del self._config_streams[f.hash_val]
-                        self._parse_config_text(raw.decode("utf-8", errors="replace"))
-            return
-
-        # --- CONFIG REQUEST (0x20) ---
-        if cmd == 0x20:
-            name = data[: min(f.dlc, 8)].rstrip(b"\x00").decode("ascii", errors="replace")
-            if not f.response:
-                self.add_event(f"{FG_BLUE}CONFIG{RESET} REQ '{name}' (0x{f.hash_val:04X})")
-            return
-
-        # --- Fallback for any other CAN command ---
-        cmd_name = CMD_NAMES.get(cmd, f"0x{cmd:02X}")
-        tag = "RESP" if f.response else "REQ "
-        payload = data[: min(f.dlc, 8)].hex(" ")
-        self.add_event(f"{FG_GRAY}{cmd_name[:6]:6s}{RESET} {tag} 0x{f.hash_val:04X} [{payload}]")
+        if level == "bad":
+            color = f"{FG_RED}{BOLD}"
+        elif level == "warn":
+            color = FG_YELLOW
+        elif level == "dim":
+            color = FG_GRAY
+        else:
+            color = _KIND_COLORS.get(kind, FG_GRAY)
+        text = f"{color}{kind:<6s}{RESET} {message}" if message else kind
+        self.events.append((ts, text, chatter))
 
 
 # --- Renderer ---
@@ -1049,12 +677,11 @@ def send_frame(sock: socket.socket | None, state: LayoutState, frame: bytes) -> 
 
 
 def make_system_cmd(subcmd: int, uid: int = 0) -> bytes:
-    return make_frame(0x00, uid.to_bytes(4, "big") + bytes([subcmd]), hash_val=VIEWER_HASH, dlc=5)
+    return _make_system_cmd(subcmd, uid=uid, hash_val=VIEWER_HASH)
 
 
 def make_accessory_cmd(uid: int, position: int, power: int) -> bytes:
-    payload = uid.to_bytes(4, "big") + bytes([position & 0x01, power & 0x01])
-    return make_frame(0x0B, payload, hash_val=VIEWER_HASH, dlc=6)
+    return _make_accessory_cmd(uid, position, power, hash_val=VIEWER_HASH)
 
 
 def _start_status_poller(
@@ -1112,14 +739,10 @@ def run_viewer(args: argparse.Namespace) -> int:
                         state.connected_at = now
                         state.local_addr = str(s.getsockname())
                         state.conn_error = ""
-                        state.add_event(
-                            f"{FG_GREEN}LINK  {RESET} Connected to {args.host}:{args.port}"
-                        )
+                        state.add_event("LINK", f"Connected to {args.host}:{args.port}", level="ok")
                         # Send initial read-only Ping + Track Power query and schedule lokliste pull
                         send_frame(sock, state, make_ping(hash_val=VIEWER_HASH))
-                        send_frame(
-                            sock, state, make_frame(0x00, b"\x00\x00\x00\x00", hash_val=VIEWER_HASH, dlc=4)
-                        )
+                        send_frame(sock, state, _make_system_query(hash_val=VIEWER_HASH))
                         pending_roster_at = now + 0.35
                         dirty = True
                     except OSError as exc:
@@ -1136,14 +759,12 @@ def run_viewer(args: argparse.Namespace) -> int:
                     if not up_now:
                         state.track_power = "UNKNOWN"
                         if prev_up is True:
-                            state.add_event(f"{FG_YELLOW}LINK  {RESET} 60117 upstream is DOWN")
+                            state.add_event("LINK", "60117 upstream is DOWN", level="warn")
                         dirty = True
                     elif prev_up is False and sock is not None and state.connected:
-                        state.add_event(f"{FG_GREEN}LINK  {RESET} 60117 upstream is UP — refreshing bus")
+                        state.add_event("LINK", "60117 upstream is UP - refreshing bus", level="ok")
                         send_frame(sock, state, make_ping(hash_val=VIEWER_HASH))
-                        send_frame(
-                            sock, state, make_frame(0x00, b"\x00\x00\x00\x00", hash_val=VIEWER_HASH, dlc=4)
-                        )
+                        send_frame(sock, state, _make_system_query(hash_val=VIEWER_HASH))
                         if not state.locos:
                             pending_roster_at = now + 0.35
                         dirty = True
@@ -1151,7 +772,7 @@ def run_viewer(args: argparse.Namespace) -> int:
                 # Delayed roster request after initial Ping
                 if sock is not None and pending_roster_at > 0 and now >= pending_roster_at:
                     pending_roster_at = 0.0
-                    send_frame(sock, state, make_frame(0x20, b"lokliste", hash_val=VIEWER_HASH, dlc=8))
+                    send_frame(sock, state, _make_lokliste_request(hash_val=VIEWER_HASH))
                     dirty = True
 
                 # Release energized DCC turnout coils after 200ms pulse
@@ -1182,7 +803,7 @@ def run_viewer(args: argparse.Namespace) -> int:
                             if frames:
                                 dirty = True
                         except OSError as exc:
-                            state.add_event(f"{FG_RED}LINK  {RESET} Disconnected: {exc}")
+                            state.add_event("LINK", f"Disconnected: {exc}", level="bad")
                             state.conn_error = str(exc)
                             state.connected = False
                             state.track_power = "UNKNOWN"
@@ -1207,9 +828,7 @@ def run_viewer(args: argparse.Namespace) -> int:
                         if send_frame(sock, state, make_ping(hash_val=VIEWER_HASH)):
                             state.set_banner("Sent CAN Ping (0x18)")
                     elif key in ("r", "R"):
-                        if send_frame(
-                            sock, state, make_frame(0x20, b"lokliste", hash_val=VIEWER_HASH, dlc=8)
-                        ):
+                        if send_frame(sock, state, _make_lokliste_request(hash_val=VIEWER_HASH)):
                             state.set_banner("Requested MS2 lokliste (0x20)")
                     elif key in ("f", "F"):
                         state.clean_feed = not state.clean_feed

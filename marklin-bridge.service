@@ -25,6 +25,12 @@ StandardError=journal
 Restart=on-failure
 RestartSec=3
 
+# Real-time timing protection: keep CAN frame forwarding ahead of
+# background OS updates or a co-located webpanel (applied before User= drop)
+Nice=-10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+
 # Hardening: entire root filesystem is read-only except /run/marklin-bridge
 NoNewPrivileges=true
 ProtectSystem=strict
