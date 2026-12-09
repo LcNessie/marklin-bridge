@@ -57,6 +57,40 @@ from can_state import (
 # Distinct CAN hash so webpanel.py and mbviewer.py (0x4712) can coexist cleanly
 WEBPANEL_HASH = 0x4713
 
+WEB_MANIFEST_BYTES = json.dumps(
+    {
+        "name": "Märklin 60117 Control Panel",
+        "short_name": "Märklin",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#0b1018",
+        "theme_color": "#0b1018",
+        "icons": [
+            {
+                "src": "/icon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable",
+            }
+        ],
+    },
+    ensure_ascii=False,
+    indent=2,
+).encode("utf-8")
+
+APP_ICON_SVG_BYTES = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+    '<rect width="128" height="128" rx="28" fill="#0b1018"/>'
+    '<rect x="10" y="10" width="108" height="108" rx="20" fill="#131b26" stroke="#253447" stroke-width="4"/>'
+    '<path d="M26 78 H102" stroke="#94a3b8" stroke-width="8" stroke-linecap="round"/>'
+    '<path d="M52 78 C66 78 72 52 96 52" fill="none" stroke="#22c55e" stroke-width="8" stroke-linecap="round"/>'
+    '<circle cx="52" cy="78" r="9" fill="#0b1018" stroke="#38bdf8" stroke-width="4"/>'
+    '<circle cx="96" cy="52" r="6" fill="#22c55e"/>'
+    '<circle cx="102" cy="78" r="5" fill="#94a3b8"/>'
+    "</svg>"
+).encode("utf-8")
+
 log = logging.getLogger("webpanel")
 
 
@@ -425,6 +459,26 @@ class MarklinWebPanel:
                 await self._send_html(writer)
                 return
 
+            if method == "GET" and path == "/manifest.webmanifest":
+                await self._send_bytes(
+                    writer,
+                    200,
+                    "application/manifest+json; charset=utf-8",
+                    WEB_MANIFEST_BYTES,
+                    cache_control="public, max-age=3600",
+                )
+                return
+
+            if method == "GET" and path == "/icon.svg":
+                await self._send_bytes(
+                    writer,
+                    200,
+                    "image/svg+xml; charset=utf-8",
+                    APP_ICON_SVG_BYTES,
+                    cache_control="public, max-age=86400",
+                )
+                return
+
             if method == "GET" and path == "/api/state":
                 await self._send_json(writer, 200, self.state.snapshot())
                 return
@@ -448,24 +502,13 @@ class MarklinWebPanel:
             except Exception:
                 pass
 
-    async def _send_html(self, writer: asyncio.StreamWriter) -> None:
-        try:
-            content = self.html_path.read_bytes()
-        except OSError as exc:
-            await self._send_json(writer, 500, {"ok": False, "error": f"Missing UI file: {exc}"})
-            return
-        header = (
-            "HTTP/1.1 200 OK\r\n"
-            "Content-Type: text/html; charset=utf-8\r\n"
-            "Cache-Control: no-store\r\n"
-            f"Content-Length: {len(content)}\r\n"
-            "Connection: close\r\n\r\n"
-        ).encode("ascii")
-        writer.write(header + content)
-        await writer.drain()
-
-    async def _send_json(
-        self, writer: asyncio.StreamWriter, status: int, payload: dict[str, Any]
+    async def _send_bytes(
+        self,
+        writer: asyncio.StreamWriter,
+        status: int,
+        content_type: str,
+        body: bytes,
+        cache_control: str = "no-store",
     ) -> None:
         reason = {
             200: "OK",
@@ -476,16 +519,29 @@ class MarklinWebPanel:
             500: "Internal Server Error",
             503: "Service Unavailable",
         }.get(status, "OK")
-        body = json.dumps(payload).encode("utf-8")
         header = (
             f"HTTP/1.1 {status} {reason}\r\n"
-            "Content-Type: application/json; charset=utf-8\r\n"
-            "Cache-Control: no-store\r\n"
+            f"Content-Type: {content_type}\r\n"
+            f"Cache-Control: {cache_control}\r\n"
             f"Content-Length: {len(body)}\r\n"
             "Connection: close\r\n\r\n"
         ).encode("ascii")
         writer.write(header + body)
         await writer.drain()
+
+    async def _send_html(self, writer: asyncio.StreamWriter) -> None:
+        try:
+            content = self.html_path.read_bytes()
+        except OSError as exc:
+            await self._send_json(writer, 500, {"ok": False, "error": f"Missing UI file: {exc}"})
+            return
+        await self._send_bytes(writer, 200, "text/html; charset=utf-8", content)
+
+    async def _send_json(
+        self, writer: asyncio.StreamWriter, status: int, payload: dict[str, Any]
+    ) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        await self._send_bytes(writer, status, "application/json; charset=utf-8", body)
 
     async def _handle_sse(self, writer: asyncio.StreamWriter) -> None:
         header = (

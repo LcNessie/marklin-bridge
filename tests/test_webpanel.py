@@ -188,6 +188,18 @@ class TestWebPanelLoopback(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(f'id="node-{idx}"', html)
             self.assertIn('id="btn-loco-stop"', html)
             self.assertIn('id="btn-loco-zero"', html)
+            self.assertIn('id="btn-fullscreen"', html)
+            self.assertIn('/manifest.webmanifest', html)
+
+            status, manifest_text = await asyncio.to_thread(_get, "/manifest.webmanifest")
+            self.assertEqual(status, 200)
+            manifest = json.loads(manifest_text)
+            self.assertEqual(manifest["display"], "standalone")
+            self.assertEqual(manifest["icons"][0]["src"], "/icon.svg")
+
+            status, icon_svg = await asyncio.to_thread(_get, "/icon.svg")
+            self.assertEqual(status, 200)
+            self.assertTrue(icon_svg.startswith("<svg "))
 
             status, st_text = await asyncio.to_thread(_get, "/api/state")
             self.assertEqual(status, 200)

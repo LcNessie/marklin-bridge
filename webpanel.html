@@ -9,7 +9,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1018">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
 <title>Märklin 60117 — WinterWonderland Control Panel</title>
 <style>
   :root {
@@ -44,7 +51,7 @@
   /* Header */
   header {
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-    padding: 10px 16px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 10px calc(16px + env(safe-area-inset-left, 0px));
     background: var(--panel);
     border-bottom: 1px solid var(--border);
     position: sticky; top: 0; z-index: 20;
@@ -100,6 +107,16 @@
     background: var(--amber-dim); border-color: var(--amber); color: #fde68a;
     box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
   }
+  .btn-fs {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 7px 9px; color: var(--muted); line-height: 1;
+  }
+  .btn-fs svg { width: 16px; height: 16px; display: block; }
+  .btn-fs svg[hidden] { display: none; }
+  .btn-fs.active {
+    background: var(--cyan-dim); border-color: rgba(56, 189, 248, 0.55); color: var(--cyan);
+  }
+  .btn-fs[hidden] { display: none; }
   @keyframes pulseWarn {
     0%, 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0.7); }
     50% { box-shadow: 0 0 0 8px rgba(245,158,11,0); }
@@ -108,7 +125,8 @@
 
   /* Main layout grid */
   main {
-    max-width: 1440px; margin: 0 auto; padding: 14px;
+    max-width: 1440px; margin: 0 auto;
+    padding: 14px calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
     display: grid; gap: 14px;
     grid-template-columns: minmax(0, 1.55fr) minmax(330px, 1fr);
     align-items: start;
@@ -353,6 +371,14 @@
   <span id="pill-60117" class="pill"><span class="dot"></span>60117: …</span>
   <span id="pill-power" class="pill"><span class="dot"></span>Power: UNKNOWN</span>
 
+  <button id="btn-fullscreen" class="btn-fs" title="Enter fullscreen (F)" aria-label="Toggle fullscreen" aria-pressed="false">
+    <svg id="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+    </svg>
+    <svg id="icon-fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+      <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
+    </svg>
+  </button>
   <button id="btn-arm" class="btn-arm" title="Toggle write control lock">🔒 View Only</button>
   <button id="btn-go" class="btn-go" title="Track Power ON (System GO)">▶ GO</button>
   <button id="btn-stop" class="btn-stop" title="Emergency Track STOP (Space)">■ STOP</button>
@@ -684,6 +710,60 @@
   }
 
   // Wire header controls
+  const btnFs = $("btn-fullscreen");
+  const rootEl = document.documentElement;
+  const canFullscreen = Boolean(
+    (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+    (rootEl.requestFullscreen || rootEl.webkitRequestFullscreen)
+  );
+
+  function isFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function renderFullscreenButton() {
+    const active = isFullscreen();
+    btnFs.classList.toggle("active", active);
+    btnFs.setAttribute("aria-pressed", String(active));
+    btnFs.title = active ? "Exit fullscreen (F)" : "Enter fullscreen (F)";
+    $("icon-fs-enter").hidden = active;
+    $("icon-fs-exit").hidden = !active;
+  }
+
+  async function toggleFullscreen() {
+    if (!canFullscreen) {
+      showToast("Fullscreen is not supported by this browser");
+      return;
+    }
+    try {
+      if (isFullscreen()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else {
+        if (rootEl.requestFullscreen) {
+          try {
+            await rootEl.requestFullscreen({ navigationUI: "hide" });
+          } catch (_) {
+            await rootEl.requestFullscreen();
+          }
+        } else if (rootEl.webkitRequestFullscreen) {
+          rootEl.webkitRequestFullscreen();
+        }
+      }
+    } catch (_) {
+      showToast("Could not toggle fullscreen");
+    }
+  }
+
+  if (!canFullscreen) {
+    btnFs.hidden = true;
+  } else {
+    btnFs.addEventListener("click", toggleFullscreen);
+    document.addEventListener("fullscreenchange", renderFullscreenButton);
+    document.addEventListener("webkitfullscreenchange", renderFullscreenButton);
+    renderFullscreenButton();
+  }
+
   $("btn-arm").addEventListener("click", () => {
     if (state && state.read_only) {
       showToast("Server was launched with --read-only");
@@ -797,6 +877,9 @@
       e.preventDefault();
       const loco = currentLoco();
       if (loco) setSpeed(loco.speed - 50);
+    } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      toggleFullscreen();
     }
   });
 
