@@ -155,7 +155,6 @@
   .route.active-dim { opacity: 0.42; }
 
   .buffer-stop { stroke: #ef4444; stroke-width: 4; stroke-linecap: round; }
-  .dim-label { fill: #516379; font-size: 13px; font-weight: 600; font-family: ui-monospace, monospace; }
   .siding-label { fill: #6c829e; font-size: 11px; font-weight: 600; pointer-events: none; }
 
   .turnout-node { cursor: pointer; }
@@ -363,7 +362,7 @@
   <!-- LEFT: Interactive SVG Schematic + Turnouts -->
   <section class="card">
     <div class="card-head">
-      <h2>Interactive Track Map (160 × 100 cm)</h2>
+      <h2>Interactive Track Map</h2>
       <div class="mini-actions">
         <span style="font-size:11.5px;color:var(--muted)">
           <span style="color:var(--green)">●</span> Straight &nbsp;
@@ -374,10 +373,8 @@
 
     <div id="map-wrap" class="map-wrap">
       <svg id="layout-svg" viewBox="0 0 1000 560" aria-label="WinterWonderland Track Plan">
-        <!-- Board border & dimensions -->
+        <!-- Board border -->
         <rect x="42" y="24" width="916" height="512" rx="14" fill="#0d1520" stroke="#223044" stroke-width="1.5"/>
-        <text x="500" y="17" text-anchor="middle" class="dim-label">160 cm</text>
-        <text x="24" y="280" text-anchor="middle" transform="rotate(-90 24 280)" class="dim-label">100 cm</text>
 
         <!-- ===== LAYER 1: TRACKBED ===== -->
         <!-- Outer oval -->
@@ -523,7 +520,7 @@
           <span id="speed-raw" class="speed-raw">0 / 1000</span>
         </div>
 
-        <button id="btn-loco-stop" class="btn-loco-estop" title="Immediate emergency stop for selected locomotive only (bypasses braking delay)">■ LOCO E-STOP (instant)</button>
+        <button id="btn-loco-stop" class="btn-loco-estop" title="Immediate emergency stop for selected locomotive only (bypasses braking delay)">■ LOCO E-STOP</button>
 
         <input id="speed-slider" class="speed-slider" type="range" min="0" max="1000" step="10" value="0">
 
