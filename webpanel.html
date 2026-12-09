@@ -870,7 +870,7 @@
         node.classList.toggle("energized", Boolean(t && t.energized));
       }
       if (sub) {
-        sub.textContent = pos === 1 ? "STR ↑" : (pos === 0 ? "DIV ↱" : "?");
+        sub.textContent = pos === 1 ? "STR ↑" : (pos === 0 ? "DIV ↰" : "?");
       }
 
       const r1 = $(`route-${addr}-1`);
@@ -904,7 +904,7 @@
       if (!t) continue;
       const btn = document.createElement("button");
       btn.className = "t-btn" + (t.position === 1 ? " pos-1" : (t.position === 0 ? " pos-0" : ""));
-      const stateText = t.position === 1 ? "STR ↑" : (t.position === 0 ? "DIV ↱" : "?");
+      const stateText = t.position === 1 ? "STR ↑" : (t.position === 0 ? "DIV ↰" : "?");
       btn.innerHTML = `
         <div class="t-top"><span class="t-id">${t.label}</span><span class="t-state">${stateText}</span></div>
         <div class="t-name" title="${t.name}">${t.name}</div>
