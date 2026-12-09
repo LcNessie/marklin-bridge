@@ -247,11 +247,25 @@
     accent-color: var(--cyan); cursor: pointer;
   }
 
+  .btn-loco-estop {
+    width: 100%; margin: 2px 0 10px; padding: 8px 12px;
+    font-size: 12.5px; letter-spacing: 0.4px;
+    background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.55); color: #fca5a5;
+  }
+  .btn-loco-estop:hover:not(:disabled) {
+    background: rgba(239,68,68,0.3); border-color: #f87171; color: #fff;
+  }
+
   .step-row {
     display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px;
   }
   .step-row button { padding: 8px 4px; font-size: 13px; }
-  .step-row .btn-zero { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+  .step-row .btn-zero {
+    background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.45); color: #fde68a;
+  }
+  .step-row .btn-zero:hover:not(:disabled) {
+    background: rgba(245,158,11,0.24); border-color: #fbbf24;
+  }
 
   .dir-row {
     display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
@@ -509,12 +523,14 @@
           <span id="speed-raw" class="speed-raw">0 / 1000</span>
         </div>
 
+        <button id="btn-loco-stop" class="btn-loco-estop" title="Immediate emergency stop for selected locomotive only (bypasses braking delay)">■ LOCO E-STOP (instant)</button>
+
         <input id="speed-slider" class="speed-slider" type="range" min="0" max="1000" step="10" value="0">
 
         <div class="step-row">
           <button data-delta="-50" title="Decrease 5%">−5%</button>
           <button data-delta="-10" title="Decrease 1%">−1%</button>
-          <button id="btn-loco-stop" class="btn-zero" title="Stop selected locomotive">0 STOP</button>
+          <button id="btn-loco-zero" class="btn-zero" title="Regular stop — set speed to 0% (uses loco braking delay)">0%</button>
           <button data-delta="10" title="Increase 1%">+1%</button>
           <button data-delta="50" title="Increase 5%">+5%</button>
         </div>
@@ -714,6 +730,10 @@
       if (!loco) return;
       setSpeed(loco.speed + Number(btn.dataset.delta));
     });
+  });
+
+  $("btn-loco-zero").addEventListener("click", () => {
+    setSpeed(0);
   });
 
   $("btn-loco-stop").addEventListener("click", () => {

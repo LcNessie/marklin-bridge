@@ -186,6 +186,8 @@ class TestWebPanelLoopback(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 200)
             for idx in range(1, 6):
                 self.assertIn(f'id="node-{idx}"', html)
+            self.assertIn('id="btn-loco-stop"', html)
+            self.assertIn('id="btn-loco-zero"', html)
 
             status, st_text = await asyncio.to_thread(_get, "/api/state")
             self.assertEqual(status, 200)
@@ -205,17 +207,25 @@ class TestWebPanelLoopback(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(acc_frames[0].data[4:6], b"\x01\x01")
             self.assertEqual(acc_frames[1].data[4:6], b"\x01\x00")
 
-            # 3. Loco speed + direction + function
+            # 3. Loco speed (incl. smooth 0%) + direction + function + instant loco e-stop
             received.clear()
             await asyncio.to_thread(_post, "/api/loco/speed", {"uid": 0x4009, "speed": 250})
+            await asyncio.to_thread(_post, "/api/loco/speed", {"uid": 0x4009, "speed": 0})
             await asyncio.to_thread(_post, "/api/loco/dir", {"uid": 0x4009, "direction": 2})
             await asyncio.to_thread(_post, "/api/loco/func", {"uid": 0x4009, "fn": 0, "on": True})
+            await asyncio.to_thread(_post, "/api/loco/stop", {"uid": 0x4009})
             await asyncio.sleep(0.1)
 
             cmds = [f.command for f in received]
             self.assertIn(0x04, cmds)
             self.assertIn(0x05, cmds)
             self.assertIn(0x06, cmds)
+            self.assertTrue(
+                any(f.command == 0x04 and int.from_bytes(f.data[4:6], "big") == 0 for f in received)
+            )
+            self.assertTrue(
+                any(f.command == 0x00 and f.dlc == 5 and f.data[4] == 0x03 for f in received)
+            )
         finally:
             panel.stop_event.set()
             await task
